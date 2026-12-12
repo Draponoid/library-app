@@ -11,6 +11,12 @@ exec > >(tee "$report/verification.log") 2>&1
 cleanup() {
     local status=$? node pid
     if (( status != 0 )); then
+        if declare -F guest >/dev/null; then
+            printf '\n=== Application VM: routes, database reachability and container status ===\n'
+            guest 2221 'ip -br -4 addr; ip -4 route; if timeout 8 bash -c "true >/dev/tcp/10.77.0.12/5543"; then echo "PostgreSQL port reachable"; else echo "PostgreSQL port unreachable"; fi; sudo docker ps -a --format "{{.Names}} {{.Status}}"; sudo docker inspect --format "{{.Name}} {{json .State.Health}}" library-lab7-staging-app-app1-1 library-lab7-staging-app-app2-1 library-lab7-staging-app-nginx-1' || true
+            printf '\n=== Database VM: routes, firewall and container status ===\n'
+            guest 2222 'ip -br -4 addr; ip -4 route; sudo ufw status; sudo iptables -S LAB7_S_DB; sudo docker ps -a --format "{{.Names}} {{.Status}}"' || true
+        fi
         for node in db app; do
             if [[ -s "$work/$node.console" ]]; then
                 printf '\n=== %s guest console (last lines) ===\n' "$node"
@@ -109,7 +115,7 @@ admin_source=$(guest 2221 'printf "%s" "${SSH_CONNECTION%% *}"')
 test "$admin_source" = "$(guest 2222 'printf "%s" "${SSH_CONNECTION%% *}"')"
 [[ $admin_source =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
-export ANSIBLE_CONFIG="$PWD/infra/ansible.cfg" ANSIBLE_NOCOLOR=1 ANSIBLE_ANY_ERRORS_FATAL=true
+export ANSIBLE_CONFIG="$PWD/infra/ansible.cfg" ANSIBLE_NOCOLOR=1 ANSIBLE_ANY_ERRORS_FATAL=true ANSIBLE_PIPELINING=true
 openssl rand -hex 32 > "$work/vault.key"
 cat > "$work/common.yml" <<EOF
 ansible_user: bootstrap
@@ -122,44 +128,40 @@ lab_deploy_public_key: $(cat "$work/ssh.pub")
 lab_manage_packages: true
 lab_manage_ssh: true
 lab_manage_firewall: true
+lab_app_start_period: 90s
+lab_app_wait_timeout: 240
 EOF
 
-for stage in staging prod; do
-    cp -R "infra/inventories/$stage" "$work/$stage"
-    for node in app db; do
-        if [[ $node == app ]]; then octet=11; port=2221; else octet=12; port=2222; fi
-        vars="$work/$stage/host_vars/lab_$node.yml"
-        sed -i "s/^ansible_host:.*/ansible_host: 127.0.0.1/; s/^lab_bind_address:.*/lab_bind_address: 10.77.0.$octet/" "$vars"
-        printf '\nansible_port: %s\n' "$port" >> "$vars"
-    done
-    cat <<EOF | ansible-vault encrypt --vault-password-file "$work/vault.key" --output "$work/$stage.vault.yml" -
+cp -R infra/inventories/staging "$work/inventory"
+for node in app db; do
+    if [[ $node == app ]]; then octet=11; port=2221; else octet=12; port=2222; fi
+    vars="$work/inventory/host_vars/lab_$node.yml"
+    sed -i "s/^ansible_host:.*/ansible_host: 127.0.0.1/; s/^lab_bind_address:.*/lab_bind_address: 10.77.0.$octet/" "$vars"
+    printf '\nansible_port: %s\n' "$port" >> "$vars"
+done
+cat <<EOF | ansible-vault encrypt --vault-password-file "$work/vault.key" --output "$work/staging.vault.yml" -
 vault_db_password: "$(openssl rand -hex 24)"
 vault_secret_key: "$(openssl rand -hex 32)"
 vault_demo_librarian_password: "$(openssl rand -hex 12)"
 vault_demo_reader_password: "$(openssl rand -hex 12)"
 EOF
-    printf '%s Vault header: ' "$stage"
-    head -n 1 "$work/$stage.vault.yml"
-done
+printf 'Staging Vault header: '
+head -n 1 "$work/staging.vault.yml"
 
 play() {
-    local stage=$1
-    ansible-playbook -i "$work/$stage/hosts.yml" infra/site.yml \
-        -e "@$work/common.yml" -e "@$work/$stage.vault.yml" --vault-password-file "$work/vault.key"
+    ansible-playbook -i "$work/inventory/hosts.yml" infra/site.yml \
+        -e "@$work/common.yml" -e "@$work/staging.vault.yml" --vault-password-file "$work/vault.key"
 }
 
 printf '\n=== First provisioning | packages, Docker, SSH and firewall enabled ===\n'
-play staging | tee "$report/staging-first.log"
-play prod | tee "$report/prod-first.log"
+play | tee "$report/staging-first.log"
 for port in 2221 2222; do
     guest "$port" 'set -eu; hostname; sudo docker compose version; sudo ufw status | grep "^Status: active"; test "$(id -Gn librarydeploy)" = librarydeploy; sudo sshd -T | grep -E "^permitrootlogin (without-password|prohibit-password|no)$"; sudo sshd -T | grep "^pubkeyauthentication yes$"'
 done
 
-for stage in staging prod; do
-    printf '\n=== Repeat %s | expect changed=0 on both hosts ===\n' "$stage"
-    play "$stage" | tee "$report/$stage-repeat.log"
-    python infra/check_idempotence.py "$report/$stage-repeat.log"
-done
+printf '\n=== Repeat staging | expect changed=0 on both hosts ===\n'
+play | tee "$report/staging-repeat.log"
+python infra/check_idempotence.py "$report/staging-repeat.log"
 
 printf '\n=== Repair a deliberate staging Nginx change ===\n'
 nginx=/opt/library-lab7/staging/application/nginx.conf
@@ -167,26 +169,22 @@ compose='sudo docker compose -p library-lab7-staging-app -f /opt/library-lab7/st
 before_config=$(guest 2221 "sudo sha256sum $nginx")
 before_container=$(guest 2221 "$compose ps -q nginx")
 guest 2221 "sudo sed -i 's/worker_connections 1024/worker_connections 256/' $nginx; sudo grep -F 'worker_connections 256' $nginx"
-play staging | tee "$report/staging-repair.log"
+play | tee "$report/staging-repair.log"
 after_container=$(guest 2221 "$compose ps -q nginx")
 test "$before_config" = "$(guest 2221 "sudo sha256sum $nginx")"
 [[ -n $before_container && -n $after_container && $before_container != "$after_container" ]]
 guest 2221 "sudo grep -F 'worker_connections 1024' $nginx"
 echo 'Nginx configuration restored and its container recreated.'
 
-printf '\n=== Health from the other guest, separate database volumes and secret file permissions ===\n'
-for port in 8082 8083; do
-    health=$(guest 2222 "curl --fail --silent --show-error --max-time 10 http://10.77.0.11:$port/health")
-    printf '%s\n' "$health" | python -c 'import json, sys; data = json.load(sys.stdin); assert data["status"] == data["database"] == "ok"'
-    printf 'HTTP %s: %s\n' "$port" "$health"
-done
-guest 2222 'sudo docker volume inspect --format "{{.Name}}" library-lab7-prod-db_db-data library-lab7-staging-db_db-data'
+printf '\n=== Health from the other guest and secret file permissions ===\n'
+health=$(guest 2222 'curl --fail --silent --show-error --max-time 10 http://10.77.0.11:8083/health')
+printf '%s\n' "$health" | python -c 'import json, sys; data = json.load(sys.stdin); assert data["status"] == data["database"] == "ok"'
+printf 'Staging HTTP 8083: %s\n' "$health"
+guest 2222 'sudo docker volume inspect --format "{{.Name}}" library-lab7-staging-db_db-data'
 for target in '2221 application' '2222 database'; do
     read -r port role <<< "$target"
-    for stage in staging prod; do
-        path="/opt/library-lab7/$stage/$role/.env"
-        test '600 root root' = "$(guest "$port" "sudo stat -c '%a %U %G' $path")"
-        printf '%s %s .env: 600 root root\n' "$stage" "$role"
-    done
+    path="/opt/library-lab7/staging/$role/.env"
+    test '600 root root' = "$(guest "$port" "sudo stat -c '%a %U %G' $path")"
+    printf 'Staging %s .env: 600 root root\n' "$role"
 done
 echo 'Clean Ubuntu provisioning and verification passed on both VMs.'

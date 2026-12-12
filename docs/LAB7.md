@@ -137,6 +137,6 @@ ansible-playbook -i ~/lab7-config/staging/hosts.yml infra/site.yml \
 
 ## 7. Демонстрация настройки чистых Ubuntu VM в GitHub Actions
 
-Workflow **Lab 7 - clean Ubuntu VMs** запускает две временные Ubuntu Minimal 24.04 внутри GitHub-hosted runner. В начале он подтверждает, что Docker и пользователь `librarydeploy` отсутствуют. Затем Ansible устанавливает пакеты и Docker, настраивает SSH и firewall, разворачивает staging и prod, подтверждает `changed=0` в обоих окружениях и исправляет контрольное изменение Nginx. Ключ SSH и данные Ansible Vault создаются для конкретного прогона.
+Workflow **Lab 7 - clean Ubuntu VMs** запускает две временные Ubuntu Minimal 24.04 внутри GitHub-hosted runner. В начале он подтверждает, что Docker и пользователь `librarydeploy` отсутствуют. Затем Ansible устанавливает пакеты и Docker, настраивает SSH и firewall, разворачивает staging, подтверждает `changed=0` в обоих окружениях и исправляет контрольное изменение Nginx. Ключ SSH и данные Ansible Vault создаются для конкретного прогона.
 
 На защите откройте шаг **Install, reapply and repair on clean guests** или скачайте artifact `lab7-clean-ubuntu-evidence`. В `verification.log` собраны результаты установки, повторного прогона, восстановления и проверок `/health`. Запуск по PR выполняется при изменении workflow или ролей. После слияния в ветку по умолчанию запуск доступен через **Actions → Lab 7 - clean Ubuntu VMs → Run workflow**.

@@ -57,7 +57,7 @@
     state: present
     pull: missing
     wait: true
-    wait_timeout: 120
+    wait_timeout: "{{ lab_app_wait_timeout | default(120) | int }}"
   no_log: true
 
 - name: Create demonstration data only in an empty database

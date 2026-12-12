@@ -25,6 +25,10 @@ jobs:
           python-version: '3.12'
       - name: Install runner tooling
         run: |
+          if [[ -c /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends cloud-image-utils ovmf qemu-system-x86 qemu-utils
           python -m pip install -r infra/requirements.txt
@@ -32,6 +36,7 @@ jobs:
           bash -n infra/test-clean-vms.sh
           python infra/check_policy.py
       - name: Install, reapply and repair on clean guests
+        timeout-minutes: 26
         run: bash infra/test-clean-vms.sh
       - name: Save Lab 7 evidence
         if: always()
