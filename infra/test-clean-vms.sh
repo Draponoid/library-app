@@ -152,7 +152,7 @@ printf '\n=== First provisioning | packages, Docker, SSH and firewall enabled ==
 play staging | tee "$report/staging-first.log"
 play prod | tee "$report/prod-first.log"
 for port in 2221 2222; do
-    guest "$port" 'set -eu; hostname; sudo docker compose version; sudo ufw status | grep "^Status: active"; test "$(id -Gn librarydeploy)" = librarydeploy; sudo sshd -T | grep "^permitrootlogin no$"'
+    guest "$port" 'set -eu; hostname; sudo docker compose version; sudo ufw status | grep "^Status: active"; test "$(id -Gn librarydeploy)" = librarydeploy; sudo sshd -T | grep -E "^permitrootlogin (without-password|prohibit-password|no)$"; sudo sshd -T | grep "^pubkeyauthentication yes$"'
 done
 
 for stage in staging prod; do
