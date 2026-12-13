@@ -13,7 +13,7 @@ cleanup() {
     if (( status != 0 )); then
         if declare -F guest >/dev/null; then
             printf '\n=== Application VM: routes, database reachability and container status ===\n'
-            guest 2221 'ip -br -4 addr; ip -4 route; if timeout 8 bash -c "true >/dev/tcp/10.77.0.12/5543"; then echo "PostgreSQL port reachable"; else echo "PostgreSQL port unreachable"; fi; sudo docker ps -a --format "{{.Names}} {{.Status}}"; sudo docker inspect --format "{{.Name}} {{json .State.Health}}" library-lab7-staging-app-app1-1 library-lab7-staging-app-app2-1 library-lab7-staging-app-nginx-1' || true
+            guest 2221 'ip -br -4 addr; ip -4 route; if timeout 8 bash -c "true >/dev/tcp/10.77.0.12/5543"; then echo "PostgreSQL port reachable"; else echo "PostgreSQL port unreachable"; fi; sudo docker compose -f /opt/library-lab7/staging/application/compose.yml config --quiet; sudo docker ps -a --format "{{.Names}} {{.Status}}"; sudo docker inspect --format "{{.Name}} {{json .State.Health}}" library-lab7-staging-app-app1-1 library-lab7-staging-app-app2-1 library-lab7-staging-app-nginx-1' || true
             printf '\n=== Database VM: routes, firewall and container status ===\n'
             guest 2222 'ip -br -4 addr; ip -4 route; sudo ufw status; sudo iptables -S LAB7_S_DB; sudo docker ps -a --format "{{.Names}} {{.Status}}"' || true
         fi
