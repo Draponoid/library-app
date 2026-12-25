@@ -41,3 +41,18 @@ test "$(cat "$STAGING_DIR/active-tag")" = "$RELEASE_VERSION"
 mv -f "$STAGING_DIR/.env.good" "$STAGING_DIR/.env"
 bash scripts/deploy-release.sh "$RELEASE_VERSION"
 test "$(cat "$STAGING_DIR/active-tag")" = "$RELEASE_VERSION"
+
+# Only the disposable PostgreSQL container on the hosted CI runner.
+if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux && ${RELEASE_REPOSITORY} == 127.0.0.1:5050/library-app ]]; then
+  grep -qx 'POSTGRES_PASSWORD=integrationtestpassword' .env || exit 1
+  db=(docker compose -f compose.db.yml)
+  trap '"${db[@]}" start db' EXIT
+  "${db[@]}" stop db
+  for i in 1 2 3; do
+    test "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/health)" = 503
+    curl -fsS http://127.0.0.1:18081/version >/dev/null
+  done
+  "${db[@]}" start db
+  trap - EXIT
+  curl -fsS --retry 10 --retry-delay 2 http://127.0.0.1:18081/health
+fi
