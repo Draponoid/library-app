@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    network_mode: host
+    command: ["postgres", "-c", "listen_addresses=${DB_IP:?}", "-p", "5548", "-c", "shared_buffers=32MB"]
+    environment:
+      POSTGRES_DB: library
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [data:/var/lib/postgresql/data]
+    restart: unless-stopped
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-p", "5548", "-U", "library"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  node:
+    image: prom/node-exporter:v1.9.1
+    network_mode: host
+    pid: host
+    command: ["--path.rootfs=/host", "--web.listen-address=${DB_IP:?}:9108"]
+    volumes: ["/:/host:ro,rslave"]
+    restart: unless-stopped
+volumes:
+  data: {}

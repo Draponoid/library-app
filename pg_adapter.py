@@ -22,7 +22,7 @@ class InsertResult:
 
 class PostgresConnection:
     def __init__(self, url):
-        self.conn = psycopg.connect(url, autocommit=True, row_factory=row_factory)
+        self.conn = psycopg.connect(url, connect_timeout=2, autocommit=True, row_factory=row_factory)
         self.transaction = None
 
     def __enter__(self):

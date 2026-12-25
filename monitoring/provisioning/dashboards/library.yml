@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: library
+    type: file
+    options:
+      path: /dashboards

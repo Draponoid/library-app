@@ -1,0 +1,39 @@
+services:
+  node:
+    image: prom/node-exporter:v1.9.1
+    pid: host
+    command: ["--path.rootfs=/host"]
+    volumes: ["/:/host:ro,rslave"]
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    extra_hosts: ["db-host:${DB_IP:?}"]
+    networks: [default, backend]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=3d", "--storage.tsdb.retention.size=300MB"]
+    ports: ["127.0.0.1:9098:9090"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+      - metrics:/prometheus
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:12.3.1
+    ports: ["127.0.0.1:3008:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboard:/dashboards:ro
+      - grafana:/var/lib/grafana
+    restart: unless-stopped
+networks:
+  backend:
+    external: true
+    name: ${APP_NETWORK:-lab8_backend}
+volumes:
+  metrics: {}
+  grafana: {}

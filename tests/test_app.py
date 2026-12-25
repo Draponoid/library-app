@@ -184,7 +184,8 @@ class LibraryTests(unittest.TestCase):
         self.write(f'/api/loans/{ids[0]}/return', {})
         yesterday = (date.today() - timedelta(days=1)).isoformat()
         self.sql('UPDATE loans SET issued_at=?, due_at=? WHERE id=?', (yesterday, yesterday, ids[1]))
-        expected = {'all': set(ids), 'active': set(ids[1:]), 'returned': {ids[0]}, 'overdue': {ids[1]}}
+        self.sql('UPDATE loans SET due_at=? WHERE id IN (?,?)', (date.today().isoformat(), ids[0], ids[2]))
+        expected = {'due_today': {ids[2]}, 'all': set(ids), 'active': set(ids[1:]), 'returned': {ids[0]}, 'overdue': {ids[1]}}
         for status, wanted in expected.items():
             with self.subTest(status=status):
                 result = self.client.get('/api/loans?status=' + status)
@@ -203,7 +204,7 @@ class LibraryTests(unittest.TestCase):
         self.write('/api/auth/logout', {})
         self.client.post('/api/auth/register', json={'username': 'outsider', 'password': 'StrongPassword2026!', 'full_name': 'Другой читатель', 'faculty_id': 1})
         self.client.post('/api/auth/login', json={'username': 'outsider', 'password': 'StrongPassword2026!'})
-        for status in ('all', 'active', 'returned', 'overdue'):
+        for status in ('all', 'active', 'returned', 'overdue', 'due_today'):
             self.assertEqual(self.client.get('/api/loans?status=' + status).json['items'], [])
 
     def test_backup_snapshot(self):
