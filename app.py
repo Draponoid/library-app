@@ -1,5 +1,6 @@
 """Library laboratory application. Run `python app.py --help`."""
 import argparse
+import observability
 import hashlib
 import os
 from pathlib import Path
@@ -119,11 +120,14 @@ def create_app(config=None):
             conn.executescript((ROOT / 'schema.sql').read_text(encoding='utf-8'))
             conn.execute('PRAGMA journal_mode=WAL')
 
+    db_errors = (sqlite3.Error,) + ((psycopg.Error,) if psycopg else ())
+    observability.install(app, db, db_errors)
+
     @app.before_request
     def load_user():
         g.app_db, g.user, g.session = app.config['DATABASE'], None, None
         token = request.cookies.get('library_session', '')
-        if token:
+        if token and request.endpoint not in ('metrics', 'health'):
             hashed = hashlib.sha256(token.encode()).hexdigest()
             row = db().execute('SELECT * FROM sessions WHERE token_hash=? AND expires_at>?', (hashed, int(time.time()))).fetchone()
             if row:
@@ -171,7 +175,10 @@ def create_app(config=None):
 
     @app.errorhandler(Exception)
     def unexpected(error):
-        app.logger.exception('Request failed')
+        if isinstance(error, db_errors):
+            g.failure = 'database_unavailable'
+            return jsonify(error={'message': 'Ошибка базы данных', 'status': 503}), 503
+        g.failure = 'application_error'
         return jsonify(error={'message': 'Внутренняя ошибка сервера.', 'status': 500}), 500
 
     @app.get('/')
@@ -337,15 +344,18 @@ def create_app(config=None):
         today = date.today().isoformat()
         args, conditions = [today], []
         status = request.args.get('status', 'all')
-        if status not in ('all', 'active', 'returned', 'overdue'):
-            raise APIError('status: допустимы all, active, returned, overdue.', 422)
+        if status not in ('all', 'active', 'returned', 'overdue', 'due_today'):
+            raise APIError('status: допустимы all, active, returned, overdue, due_today.', 422)
         if g.user['role'] == 'reader':
             conditions.append('l.reader_id=?')
             args.append(g.user['id'])
-        if status in ('active', 'overdue'):
+        if status in ('active', 'overdue', 'due_today'):
             conditions.append('l.returned_at IS NULL')
         elif status == 'returned':
             conditions.append('l.returned_at IS NOT NULL')
+        if status == 'due_today':
+            conditions.append('l.due_at = ?')
+            args.append(today)
         if status == 'overdue':
             conditions.append('l.due_at < ?')
             args.append(today)

@@ -1,0 +1,19 @@
+groups:
+  - name: library
+    rules:
+      - alert: LibraryDatabaseUnavailable
+        expr: library_ready == 0
+        for: 15s
+        labels: {severity: critical}
+        annotations:
+          summary: 'Проверить БД, схему и соединение с {{ $labels.instance }}'
+      - alert: TargetDown
+        expr: up == 0
+        for: 20s
+        labels: {severity: critical}
+      - alert: DiskLow
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.1
+        for: 1m
+      - alert: LibraryErrors
+        expr: sum(rate(library_errors_total{category="5xx"}[1m])) > 0.1
+        for: 30s
